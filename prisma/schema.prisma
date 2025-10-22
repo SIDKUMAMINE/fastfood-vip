@@ -1,0 +1,215 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// 👤 UTILISATEURS (Clients)
+model User {
+  id              String    @id @default(cuid())
+  name            String
+  email           String    @unique
+  phone           String    @unique
+  password        String
+  vipStatus       Boolean   @default(false)
+  credit          Float     @default(0)
+  commandCount    Int       @default(0) // Compte les commandes pour débloquer crédit
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Relations
+  orders          Order[]
+  vipCodes        VIPCode[]
+  transactions    Transaction[]
+  notifications   Notification[]
+
+  @@map("users")
+}
+
+// 🏪 FAST-FOOD / SNACKS
+model FastFood {
+  id              String    @id @default(cuid())
+  name            String
+  location        String
+  phone           String
+  email           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Relations
+  menuItems       MenuItem[]
+  orders          Order[]
+  dailyReports    DailyReport[]
+
+  @@map("fast_foods")
+}
+
+// 🍔 ITEMS DU MENU
+model MenuItem {
+  id              String    @id @default(cuid())
+  name            String
+  description     String?
+  price           Float
+  image           String?   // URL de l'image
+  category        String?   // ex: "Burger", "Pizza", "Boisson"
+  available       Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Relations
+  fastFoodId      String
+  fastFood        FastFood  @relation(fields: [fastFoodId], references: [id], onDelete: Cascade)
+  orderItems      OrderItem[]
+
+  @@map("menu_items")
+}
+
+// 🛒 COMMANDES
+model Order {
+  id              String    @id @default(cuid())
+  status          OrderStatus @default(PENDING) // PENDING / PREPARING / READY / COMPLETED / CANCELLED
+  totalAmount     Float
+  paymentMode     PaymentMode @default(CASH) // CASH / CREDIT / FAKE_CHECKOUT
+  paymentStatus   PaymentStatus @default(PENDING) // PENDING / PAID
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Relations
+  clientId        String
+  client          User      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  fastFoodId      String
+  fastFood        FastFood  @relation(fields: [fastFoodId], references: [id], onDelete: Cascade)
+  items           OrderItem[]
+  transactions    Transaction[]
+  notifications   Notification[]
+
+  @@map("orders")
+}
+
+// 🛍️ ITEMS DANS UNE COMMANDE
+model OrderItem {
+  id              String    @id @default(cuid())
+  quantity        Int
+  unitPrice       Float
+  totalPrice      Float
+
+  // Relations
+  orderId         String
+  order           Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItemId      String
+  menuItem        MenuItem  @relation(fields: [menuItemId], references: [id])
+
+  @@map("order_items")
+}
+
+// 🔑 CODES VIP
+model VIPCode {
+  id              String    @id @default(cuid())
+  code            String    @unique
+  creditAmount    Float     @default(20) // Montant du crédit accordé
+  isUsed          Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  usedAt          DateTime?
+
+  // Relations
+  clientId        String
+  client          User      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@map("vip_codes")
+}
+
+// 💳 TRANSACTIONS
+model Transaction {
+  id              String    @id @default(cuid())
+  amount          Float
+  type            TransactionType // VIP_PURCHASE / ORDER_PAYMENT / CREDIT_USAGE / CREDIT_ADDED
+  description     String?
+  createdAt       DateTime  @default(now())
+
+  // Relations
+  clientId        String
+  client          User      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  orderId         String?
+  order           Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@map("transactions")
+}
+
+// 📬 NOTIFICATIONS
+model Notification {
+  id              String    @id @default(cuid())
+  type            NotificationType // SMS / WHATSAPP / EMAIL
+  title           String
+  message         String
+  status          NotificationStatus @default(PENDING) // PENDING / SENT / FAILED
+  sentAt          DateTime?
+  createdAt       DateTime  @default(now())
+
+  // Relations
+  clientId        String
+  client          User      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  orderId         String?
+  order           Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@map("notifications")
+}
+
+// 📊 RAPPORTS JOURNALIERS
+model DailyReport {
+  id              String    @id @default(cuid())
+  date            DateTime  @default(now())
+  totalOrders     Int       @default(0)
+  totalSales      Float     @default(0)
+  cashCollected   Float     @default(0)
+  createdAt       DateTime  @default(now())
+
+  // Relations
+  fastFoodId      String
+  fastFood        FastFood  @relation(fields: [fastFoodId], references: [id], onDelete: Cascade)
+
+  @@map("daily_reports")
+}
+
+// ====== ENUMS ======
+
+enum OrderStatus {
+  PENDING       // En attente de préparation
+  PREPARING     // En cours de préparation
+  READY         // Prêt à être livré/collecté
+  COMPLETED     // Commande complétée
+  CANCELLED     // Commande annulée
+}
+
+enum PaymentMode {
+  CASH           // Paiement en espèces
+  CREDIT         // Utilisation du crédit VIP
+  FAKE_CHECKOUT  // Simulation de checkout
+}
+
+enum PaymentStatus {
+  PENDING        // En attente de paiement
+  PAID           // Payé
+  FAILED         // Échoué
+}
+
+enum TransactionType {
+  VIP_PURCHASE     // Achat de crédit VIP (20 dh)
+  ORDER_PAYMENT    // Paiement de commande
+  CREDIT_USAGE     // Utilisation du crédit
+  CREDIT_ADDED     // Crédit ajouté après 3 commandes
+}
+
+enum NotificationType {
+  SMS
+  WHATSAPP
+  EMAIL
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
